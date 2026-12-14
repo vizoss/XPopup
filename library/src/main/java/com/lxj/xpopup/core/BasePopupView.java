@@ -88,74 +88,128 @@ public abstract class BasePopupView extends FrameLayout implements LifecycleObse
     @Override
     protected void onAttachedToWindow() {
         super.onAttachedToWindow();
-        init();
+        if (popupStatus != PopupStatus.Showing) return;
+        if (hasValidHost()) init();
+        else destroy();
+    }
+
+    final PopupTasks tasks = new PopupTasks(this);
+    private View pendingAttachHost;
+    private Runnable pendingAttachTask;
+    private Lifecycle observedLifecycle;
+    private View activityDecor;
+    private boolean destroyed;
+    private boolean detaching;
+    private boolean completingDismiss;
+    private boolean showAfterDismiss;
+
+    private final OnAttachStateChangeListener decorListener = new OnAttachStateChangeListener() {
+        @Override public void onViewAttachedToWindow(View v) {}
+
+        @Override public void onViewDetachedFromWindow(View v) {
+            if (v == activityDecor) destroy();
+        }
+    };
+
+    private Lifecycle hostLifecycle(Activity activity) {
+        if (popupInfo.hostLifecycle != null) return popupInfo.hostLifecycle;
+        return activity instanceof LifecycleOwner ? ((LifecycleOwner) activity).getLifecycle() : null;
+    }
+
+    final boolean hasValidHost() {
+        Activity activity = getActivity();
+        if (destroyed || popupInfo == null || activity == null || activity.isFinishing()
+                || activity.isDestroyed() || activity.getWindow() == null) return false;
+        Lifecycle lifecycle = hostLifecycle(activity);
+        return lifecycle == null || lifecycle.getCurrentState() != Lifecycle.State.DESTROYED;
     }
 
     public BasePopupView show() {
-        Activity activity = getActivity();
-        if (activity == null || activity.isFinishing() ) {
-            return this;
-        }
-        if (popupInfo == null) {
+        if (destroyed || popupInfo == null) {
             throw new IllegalArgumentException("popupInfo is null, if your popup object is reused, do not set isDestroyOnDismiss(true) !");
         }
-        if (popupStatus == PopupStatus.Showing || popupStatus == PopupStatus.Dismissing)
+        if (!hasValidHost()) return this;
+        if (popupStatus == PopupStatus.Dismissing || completingDismiss) {
+            // Coalesce requests made during the animation or by an onDismiss callback.
+            showAfterDismiss = !popupInfo.isDestroyOnDismiss;
             return this;
-        popupStatus = PopupStatus.Showing;
-//        if (popupInfo.isRequestFocus) KeyboardUtils.hideSoftInput(activity.getWindow());
-        if (!popupInfo.isViewMode && dialog != null && dialog.isShowing())
-            return BasePopupView.this;
+        }
+        if (popupStatus != PopupStatus.Dismiss) return this;
+        Activity activity = getActivity();
+        View decor = activity.getWindow().getDecorView();
+        View host = decor.findViewById(android.R.id.content);
+        if (host == null || (dialog != null && dialog.isShowing())) return this;
 
-        // 1. add PopupView to its host.
-        View cv = activity.getWindow().getDecorView().findViewById(android.R.id.content);
-        cv.post(new Runnable() {
-            @Override
-            public void run() {
+        popupStatus = PopupStatus.Showing;
+        // Observe before posting: the content view may never attach and drain its queue.
+        observedLifecycle = hostLifecycle(activity);
+        activityDecor = decor;
+        decor.addOnAttachStateChangeListener(decorListener);
+        if (observedLifecycle != null) observedLifecycle.addObserver(this);
+        if (popupStatus != PopupStatus.Showing) return this;
+        pendingAttachHost = host;
+        pendingAttachTask = new Runnable() {
+            @Override public void run() {
+                if (pendingAttachTask != this) return;
+                pendingAttachHost = null;
+                pendingAttachTask = null;
+                if (popupStatus != PopupStatus.Showing) return;
+                if (!hasValidHost() || getActivity() != activity
+                        || activity.getWindow().getDecorView() != decor
+                        || decor.findViewById(android.R.id.content) != host) {
+                    clearSession();
+                    return;
+                }
                 attachToHost();
             }
-        });
+        };
+        if (!host.post(pendingAttachTask)) clearSession();
         return this;
+    }
+
+    private void cancelPendingAttach() {
+        if (pendingAttachHost != null) pendingAttachHost.removeCallbacks(pendingAttachTask);
+        pendingAttachHost = null;
+        pendingAttachTask = null;
     }
 
     public FullScreenDialog dialog;
 
     private void attachToHost() {
-        if (popupInfo == null) {
-            throw new IllegalArgumentException("如果弹窗对象是复用的，则不要设置isDestroyOnDismiss(true)");
-        }
-        if(popupInfo.hostLifecycle!=null){
-            popupInfo.hostLifecycle.addObserver(this);
-        }else {
-            if (getContext() instanceof FragmentActivity) {
-                ((FragmentActivity) getContext()).getLifecycle().addObserver(this);
-            }
-        }
+        final int generation = tasks.generation();
         doMeasure();
-
+        // doMeasure and addView can synchronously invoke application callbacks.
+        if (generation != tasks.generation() || popupStatus != PopupStatus.Showing) return;
+        if (!hasValidHost()) {
+            clearSession();
+            return;
+        }
         if (popupInfo.isViewMode) {
-            //view实现
-            ViewGroup decorView = (ViewGroup) getActivity().getWindow().getDecorView();
-            if(getParent()!=null) ((ViewGroup)getParent()).removeView(this);
-            decorView.addView(this, getLayoutParams());
+            ViewGroup decorView = (ViewGroup) activityDecor;
+            if (getParent() != null) ((ViewGroup) getParent()).removeView(this);
+            if (tasks.isCurrent(generation)) decorView.addView(this, getLayoutParams());
         } else {
-            //dialog实现
-            if (dialog == null) {
-                dialog = new FullScreenDialog(getContext()).setContent(this);
-            }
-            Activity activity = getActivity();
-            if(activity!=null && !activity.isFinishing() && !dialog.isShowing()) dialog.show();
+            if (dialog == null) dialog = new FullScreenDialog(getContext()).setContent(this);
+            if (tasks.isCurrent(generation) && !dialog.isShowing()) dialog.show();
+        }
+        if (generation != tasks.generation() || popupStatus != PopupStatus.Showing) return;
+        if (!hasValidHost() || getHostWindow() == null) {
+            destroy();
+            return;
         }
 
         //2. 注册对话框监听器
         KeyboardUtils.registerSoftInputChangedListener(getHostWindow(), BasePopupView.this, new KeyboardUtils.OnSoftInputChangedListener() {
             @Override
             public void onSoftInputChanged(int height) {
+                if (!tasks.isCurrent(generation) || !isActive()) return;
                 onKeyboardHeightChange(height);
                 if (popupInfo != null && popupInfo.xPopupCallback != null) {
                     popupInfo.xPopupCallback.onKeyBoardStateChanged(BasePopupView.this, height);
                 }
+                if (!isActive()) return;
                 if (height == 0) { // 说明输入法隐藏
-                    post(new Runnable() {
+                    PopupTasks.post(BasePopupView.this, new Runnable() {
                         @Override
                         public void run() {
                             XPopupUtils.moveDown(BasePopupView.this);
@@ -172,8 +226,10 @@ public abstract class BasePopupView extends FrameLayout implements LifecycleObse
                 }
             }
         });
-        // 2. do init，game start.
-//        init();
+    }
+
+    private boolean isActive() {
+        return (popupStatus == PopupStatus.Showing || popupStatus == PopupStatus.Show) && hasValidHost();
     }
 
     protected Activity getActivity(){
@@ -226,24 +282,14 @@ public abstract class BasePopupView extends FrameLayout implements LifecycleObse
 
     @Override
     public WindowInsets onApplyWindowInsets(WindowInsets insets) {
-        getActivityContentView().post(new Runnable() {
-            @Override
-            public void run() {
-                doMeasure();
-            }
-        });
+        if (isActive()) tasks.schedule(this::doMeasure, 0);
         return super.onApplyWindowInsets(insets);
     }
 
     @Override
     protected void onConfigurationChanged(Configuration newConfig) {
         super.onConfigurationChanged(newConfig);
-        getActivityContentView().post(new Runnable() {
-            @Override
-            public void run() {
-                doMeasure();
-            }
-        });
+        if (isActive()) tasks.schedule(this::doMeasure, 0);
     }
 
     /**
@@ -266,32 +312,37 @@ public abstract class BasePopupView extends FrameLayout implements LifecycleObse
         } else if (!isCreated) {
             initPopupContent();
         }
+        if (!isActive()) return;
         if (!isCreated) {
             isCreated = true;
             onCreate();
+            if (destroyed) return;
             lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_CREATE);
-            if (popupInfo.xPopupCallback != null) popupInfo.xPopupCallback.onCreated(this);
+            if (isActive() && popupInfo.xPopupCallback != null) popupInfo.xPopupCallback.onCreated(this);
         }
-        handler.post(initTask);
+        if (isActive()) tasks.schedule(initTask, 0);
     }
 
     private final Runnable initTask = new Runnable() {
         @Override
         public void run() {
-            if (getHostWindow() == null) return;
+            if (!isActive() || getHostWindow() == null) return;
             if (popupInfo!=null && popupInfo.xPopupCallback != null)
                 popupInfo.xPopupCallback.beforeShow(BasePopupView.this);
+            if (!isActive()) return;
             beforeShow();
+            if (!isActive()) return;
             lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_START);
+            if (!isActive()) return;
             if (!(BasePopupView.this instanceof FullScreenPopupView)) focusAndProcessBackPress();
 
+            if (!isActive()) return;
             //由于部分弹窗有个位置设置过程，需要在位置设置完毕自己开启动画
             if (!(BasePopupView.this instanceof AttachPopupView) && !(BasePopupView.this instanceof BubbleAttachPopupView)
                     && !(BasePopupView.this instanceof PositionPopupView)
                     && !(BasePopupView.this instanceof PartShadowPopupView)) {
                 initAnimator();
-
-                doShowAnimation();
+                if (isActive()) doShowAnimation();
 
                 doAfterShow();
             }
@@ -342,19 +393,24 @@ public abstract class BasePopupView extends FrameLayout implements LifecycleObse
     }
 
     protected void doAfterShow() {
-        handler.removeCallbacks(doAfterShowTask);
-        handler.postDelayed(doAfterShowTask, getAnimationDuration());
+        if (popupStatus != PopupStatus.Showing) return;
+        tasks.remove(doAfterShowTask);
+        tasks.schedule(doAfterShowTask, getAnimationDuration());
     }
 
     protected Runnable doAfterShowTask = new Runnable() {
         @Override
         public void run() {
+            if (popupStatus != PopupStatus.Showing || !hasValidHost()) return;
             popupStatus = PopupStatus.Show;
             lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_RESUME);
+            if (!isActive()) return;
             onShow();
+            if (!isActive()) return;
             if (BasePopupView.this instanceof FullScreenPopupView) focusAndProcessBackPress();
             if (popupInfo != null && popupInfo.xPopupCallback != null)
                 popupInfo.xPopupCallback.onShow(BasePopupView.this);
+            if (!isActive()) return;
             //再次检测移动距离
             if (getHostWindow() != null && XPopupUtils.getDecorViewInvisibleHeight(getHostWindow()) > 0 && !hasMoveUp) {
                 XPopupUtils.moveUpToKeyboard(XPopupUtils.getDecorViewInvisibleHeight(getHostWindow()), BasePopupView.this);
@@ -364,7 +420,7 @@ public abstract class BasePopupView extends FrameLayout implements LifecycleObse
 
     private ShowSoftInputTask showSoftInputTask;
     public void focusAndProcessBackPress() {
-        if (popupInfo != null && popupInfo.isRequestFocus) {
+        if (isActive() && getHostWindow() != null && popupInfo.isRequestFocus) {
             setFocusableInTouchMode(true);
             setFocusable(true);
             // 此处焦点可能被内部的EditText抢走，也需要给EditText也设置返回按下监听
@@ -397,6 +453,7 @@ public abstract class BasePopupView extends FrameLayout implements LifecycleObse
                             et.setFocusable(true);
                             et.setFocusableInTouchMode(true);
                             et.requestFocus();
+                            if (!isActive()) return;
                             if (popupInfo.autoOpenSoftInput) showSoftInput(et);
                         } else {
                             if (popupInfo.autoOpenSoftInput) showSoftInput(this);
@@ -420,14 +477,10 @@ public abstract class BasePopupView extends FrameLayout implements LifecycleObse
     }
 
     protected void showSoftInput(View focusView) {
-        if (popupInfo != null) {
-            if (showSoftInputTask == null) {
-                showSoftInputTask = new ShowSoftInputTask(focusView);
-            } else {
-                handler.removeCallbacks(showSoftInputTask);
-            }
-            handler.postDelayed(showSoftInputTask, 10);
-        }
+        if (!isActive()) return;
+        tasks.remove(showSoftInputTask);
+        showSoftInputTask = new ShowSoftInputTask(focusView);
+        tasks.schedule(showSoftInputTask, 10);
     }
 
     public void dismissOrHideSoftInput() {
@@ -446,7 +499,7 @@ public abstract class BasePopupView extends FrameLayout implements LifecycleObse
 
         @Override
         public void run() {
-            if (focusView != null) {
+            if (focusView != null && focusView.isAttachedToWindow()) {
                 KeyboardUtils.showSoftInput(focusView);
             }
         }
@@ -454,7 +507,7 @@ public abstract class BasePopupView extends FrameLayout implements LifecycleObse
 
     protected boolean processKeyEvent(int keyCode, KeyEvent event){
         if (keyCode == KeyEvent.KEYCODE_BACK && event.getAction() == KeyEvent.ACTION_UP && popupInfo != null) {
-            if(onBackPressed()) return true;
+            if(onBackPressed() || !isActive()) return true;
             if (popupInfo.isDismissOnBackPressed &&
                     (popupInfo.xPopupCallback == null || !popupInfo.xPopupCallback.onBackPressed(BasePopupView.this))) {
                 dismissOrHideSoftInput();
@@ -653,62 +706,88 @@ public abstract class BasePopupView extends FrameLayout implements LifecycleObse
      * 消失
      */
     public void dismiss() {
-        handler.removeCallbacks(initTask);
-        if (popupStatus == PopupStatus.Dismissing || popupStatus == PopupStatus.Dismiss) return;
-        popupStatus = PopupStatus.Dismissing;
+        if (!beginDismiss()) return;
         clearFocus();
         if (popupInfo != null && popupInfo.xPopupCallback != null)
             popupInfo.xPopupCallback.beforeDismiss(this);
+        if (popupStatus != PopupStatus.Dismissing) return;
         beforeDismiss();
-        lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_PAUSE);
+        if (popupStatus != PopupStatus.Dismissing) return;
+        if (lifecycleRegistry.getCurrentState() == Lifecycle.State.RESUMED)
+            lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_PAUSE);
+        if (popupStatus != PopupStatus.Dismissing) return;
         doDismissAnimation();
         doAfterDismiss();
     }
 
-    /**
-     * 会等待弹窗show动画执行完毕再消失
-     */
-    public void smartDismiss() {
-        handler.post(new Runnable() {
-            @Override
-            public void run() {
-                delayDismiss(getAnimationDuration() + 50);
+    // All dismissal paths, including draggable popups, must invalidate show work first.
+    final boolean beginDismiss() {
+        showAfterDismiss = false;
+        if (destroyed || popupStatus == PopupStatus.Dismiss || popupStatus == PopupStatus.Dismissing)
+            return false;
+        popupStatus = PopupStatus.Dismissing;
+        cancelPendingAttach();
+        tasks.cancelAll();
+        showSoftInputTask = null;
+        if (!isAttachedToWindow()) {
+            // No view lifecycle or animations have started. There may still be a
+            // Dialog window between Dialog.show() and the first traversal.
+            Runnable completion = dismissWithRunnable;
+            boolean release = popupInfo != null && popupInfo.isDestroyOnDismiss;
+            if (release) {
+                destroy();
+            } else {
+                detachFromHost();
+                clearSession();
             }
-        });
+            if (completion != null) completion.run();
+            return false;
+        }
+        return true;
+    }
+
+    /** Wait until the show animation is complete. */
+    public void smartDismiss() {
+        if (isActive()) tasks.schedule(() -> delayDismiss(getAnimationDuration() + 50), 0);
     }
 
     public void delayDismiss(long delay) {
-        if (delay < 0) delay = 0;
-        handler.postDelayed(new Runnable() {
-            @Override
-            public void run() {
-                dismiss();
-            }
-        }, delay);
+        if (isActive()) tasks.schedule(this::dismiss, Math.max(0, delay));
     }
 
     public void delayDismissWith(long delay, Runnable runnable) {
+        if (!isActive()) return;
         this.dismissWithRunnable = runnable;
         delayDismiss(delay);
     }
 
     protected void doAfterDismiss() {
+        if (popupStatus != PopupStatus.Dismissing) return;
         // PartShadowPopupView要等到完全关闭再关闭输入法，不然有问题
         if (popupInfo != null && popupInfo.autoOpenSoftInput && !(this instanceof PartShadowPopupView))
             KeyboardUtils.hideSoftInput(this);
-        handler.removeCallbacks(doAfterDismissTask);
-        handler.postDelayed(doAfterDismissTask, getAnimationDuration());
+        scheduleAfterDismiss(getAnimationDuration());
+    }
+
+    final void scheduleAfterDismiss(long delay) {
+        if (popupStatus != PopupStatus.Dismissing) return;
+        tasks.remove(doAfterDismissTask);
+        tasks.schedule(doAfterDismissTask, delay);
     }
 
     protected Runnable doAfterDismissTask = new Runnable() {
         @Override
         public void run() {
+            if (popupStatus != PopupStatus.Dismissing) return;
+            completingDismiss = true;
             popupStatus = PopupStatus.Dismiss;
-            lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_STOP);
+            if (lifecycleRegistry.getCurrentState().isAtLeast(Lifecycle.State.STARTED))
+                lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_STOP);
             if (popupInfo == null) return;
             if (popupInfo.autoOpenSoftInput && BasePopupView.this instanceof PartShadowPopupView)
                 KeyboardUtils.hideSoftInput(BasePopupView.this);
             onDismiss();
+            if (popupInfo == null) return;
             XPopup.longClickPoint = null;
             if (popupInfo.xPopupCallback != null) {
                 popupInfo.xPopupCallback.onDismiss(BasePopupView.this);
@@ -717,6 +796,7 @@ public abstract class BasePopupView extends FrameLayout implements LifecycleObse
                 dismissWithRunnable.run();
                 dismissWithRunnable = null;//no cache, avoid some bad edge effect.
             }
+            if (popupInfo == null) return;
             if (popupInfo.isRequestFocus && popupInfo.isViewMode) {
                 // 让根布局拿焦点，避免布局内RecyclerView类似布局获取焦点导致布局滚动
                 if (getWindowDecorView() != null) {
@@ -727,14 +807,17 @@ public abstract class BasePopupView extends FrameLayout implements LifecycleObse
                     }
                 }
             }
-            // 移除弹窗，GameOver
+            boolean reopen = showAfterDismiss;
             detachFromHost();
+            completingDismiss = false;
+            if (reopen && !destroyed) show();
         }
     };
 
     Runnable dismissWithRunnable;
 
     public void dismissWith(Runnable runnable) {
+        if (!isShow() || destroyed) return;
         this.dismissWithRunnable = runnable;
         dismiss();
     }
@@ -821,27 +904,53 @@ public abstract class BasePopupView extends FrameLayout implements LifecycleObse
 
     @OnLifecycleEvent(value = Lifecycle.Event.ON_DESTROY)
     public void onDestroy() {
-        onDetachedFromWindow();
-        detachFromHost();
         destroy();
     }
 
+    private void clearSession() {
+        showAfterDismiss = false;
+        popupStatus = PopupStatus.Dismiss;
+        cancelPendingAttach();
+        tasks.cancelAll();
+        handler.removeCallbacksAndMessages(null);
+        showSoftInputTask = null;
+        dismissWithRunnable = null;
+        hasMoveUp = false;
+        if (activityDecor != null) {
+            activityDecor.removeOnAttachStateChangeListener(decorListener);
+            activityDecor = null;
+        }
+        if (observedLifecycle != null) {
+            observedLifecycle.removeObserver(this);
+            observedLifecycle = null;
+        }
+        Window window = getHostWindow();
+        KeyboardUtils.removeLayoutChangeListener(window, this);
+        if (hasModifySoftMode && window != null) window.setSoftInputMode(preSoftMode);
+        hasModifySoftMode = false;
+        View content = getPopupContentView();
+        if (content != null) content.animate().cancel();
+        if (popupContentAnimator != null && popupContentAnimator.targetView != null
+                && popupContentAnimator.targetView != content)
+            popupContentAnimator.targetView.animate().cancel();
+    }
+
     public void destroy() {
+        if (destroyed) return;
+        destroyed = true;
+        clearSession();
+        if (!detaching) detachFromHost();
         ViewCompat.removeOnUnhandledKeyEventListener(this, this);
-        if(isCreated){
+        if (lifecycleRegistry.getCurrentState().isAtLeast(Lifecycle.State.CREATED)) {
             lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_DESTROY);
         }
-        lifecycleRegistry.removeObserver(this);
         if (popupInfo != null) {
             popupInfo.atView = null;
             popupInfo.xPopupCallback = null;
-            if(popupInfo.hostLifecycle!=null){
-                popupInfo.hostLifecycle.removeObserver(this);
-                popupInfo.hostLifecycle = null;
-            }
+            popupInfo.hostLifecycle = null;
             if (popupInfo.customAnimator != null) {
                 if(popupInfo.customAnimator.targetView != null){
-                    popupInfo.customAnimator.targetView.animate().cancel();
+                    if (popupInfo.customAnimator != popupContentAnimator) popupInfo.customAnimator.targetView.animate().cancel();
                     popupInfo.customAnimator.targetView = null;
                 }
                 popupInfo.customAnimator = null;
@@ -850,7 +959,6 @@ public abstract class BasePopupView extends FrameLayout implements LifecycleObse
             popupInfo = null;
         }
         if (dialog != null) {
-            if(dialog.isShowing()) dialog.dismiss();
             dialog.contentView = null;
             dialog = null;
         }
@@ -876,27 +984,11 @@ public abstract class BasePopupView extends FrameLayout implements LifecycleObse
     @Override
     protected void onDetachedFromWindow() {
         super.onDetachedFromWindow();
-        if (getWindowDecorView() != null)
-            KeyboardUtils.removeLayoutChangeListener(getHostWindow(), BasePopupView.this);
-        handler.removeCallbacksAndMessages(null);
-        if (popupInfo != null) {
-            if (popupInfo.isViewMode && hasModifySoftMode) {
-                //还原WindowSoftMode
-                getHostWindow().setSoftInputMode(preSoftMode);
-                hasModifySoftMode = false;
-            }
-            if (popupInfo.isDestroyOnDismiss) destroy();//如果开启isDestroyOnDismiss，强制释放资源
-        }
-        if(popupInfo!=null && popupInfo.hostLifecycle!=null){
-            popupInfo.hostLifecycle.removeObserver(this);
-        }else {
-            if (getContext() != null && getContext() instanceof FragmentActivity) {
-                ((FragmentActivity) getContext()).getLifecycle().removeObserver(this);
-            }
-        }
-        popupStatus = PopupStatus.Dismiss;
-        showSoftInputTask = null;
-        hasMoveUp = false;
+        if (destroyed) return;
+        detaching = true;
+        if (popupInfo != null && popupInfo.isDestroyOnDismiss) destroy();
+        else clearSession();
+        detaching = false;
     }
 
     public void passTouchThrough(MotionEvent event) {

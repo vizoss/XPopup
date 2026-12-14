@@ -1,5 +1,6 @@
 package com.lxj.xpopup.impl;
 
+import com.lxj.xpopup.core.PopupTasks;
 import android.content.Context;
 import android.graphics.Rect;
 import android.view.Gravity;
@@ -118,7 +119,7 @@ public abstract class PartShadowPopupView extends BasePopupView {
 
         getPopupContentView().setLayoutParams(params);
         implView.setLayoutParams(implParams);
-        getPopupContentView().post(new Runnable() {
+        PopupTasks.post(getPopupContentView(), new Runnable() {
             @Override
             public void run() {
                 initAndStartAnimation();

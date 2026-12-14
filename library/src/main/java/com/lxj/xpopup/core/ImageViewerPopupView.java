@@ -177,9 +177,14 @@ public class ImageViewerPopupView extends BasePopupView implements OnDragChangeL
         if (customView != null) customView.setVisibility(VISIBLE);
         snapshotView.setVisibility(VISIBLE);
         doAfterShow();
-        snapshotView.post(new Runnable() {
+        PopupTasks.post(snapshotView, new Runnable() {
             @Override
             public void run() {
+                if (snapshotView.getParent() == null || !photoViewContainer.isLaidOut()) {
+                    if (popupStatus == PopupStatus.Dismissing) scheduleAfterDismiss(0);
+                    return;
+                }
+                final int generation = tasks.generation();
                 TransitionManager.beginDelayedTransition((ViewGroup) snapshotView.getParent(), new TransitionSet()
                         .setDuration(getAnimationDuration())
                         .addTransition(new ChangeBounds())
@@ -189,6 +194,7 @@ public class ImageViewerPopupView extends BasePopupView implements OnDragChangeL
                         .addListener(new TransitionListenerAdapter() {
                             @Override
                             public void onTransitionEnd(@NonNull Transition transition) {
+                                if (!tasks.isCurrent(generation)) return;
                                 pager.setVisibility(VISIBLE);
                                 snapshotView.setVisibility(INVISIBLE);
                                 showPagerIndicator();
@@ -212,6 +218,7 @@ public class ImageViewerPopupView extends BasePopupView implements OnDragChangeL
     private void animateShadowBg(final int endColor) {
         final int start = ((ColorDrawable) photoViewContainer.getBackground()).getColor();
         ValueAnimator animator = ValueAnimator.ofFloat(0, 1f);
+        PopupTasks.track(this, animator);
         animator.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
             @Override
             public void onAnimationUpdate(ValueAnimator animation) {
@@ -242,9 +249,14 @@ public class ImageViewerPopupView extends BasePopupView implements OnDragChangeL
         pager.setVisibility(INVISIBLE);
         photoViewContainer.isReleasing = true;
         snapshotView.setVisibility(VISIBLE);
-        snapshotView.post(new Runnable() {
+        PopupTasks.post(snapshotView, new Runnable() {
             @Override
             public void run() {
+                if (snapshotView.getParent() == null || !photoViewContainer.isLaidOut()) {
+                    if (popupStatus == PopupStatus.Dismissing) scheduleAfterDismiss(0);
+                    return;
+                }
+                final int generation = tasks.generation();
                 TransitionManager.beginDelayedTransition((ViewGroup) snapshotView.getParent(), new TransitionSet()
                         .setDuration(getAnimationDuration())
                         .addTransition(new ChangeBounds())
@@ -255,10 +267,11 @@ public class ImageViewerPopupView extends BasePopupView implements OnDragChangeL
                             @Override
                             public void onTransitionStart(@NonNull Transition transition) {
                                 super.onTransitionStart(transition);
-                                doAfterDismiss();
+                                if (tasks.isCurrent(generation)) doAfterDismiss();
                             }
                             @Override
                             public void onTransitionEnd(@NonNull Transition transition) {
+                                if (!tasks.isCurrent(generation)) return;
                                 pager.setScaleX(1f);
                                 pager.setScaleY(1f);
                                 snapshotView.setScaleX(1f);
@@ -285,7 +298,7 @@ public class ImageViewerPopupView extends BasePopupView implements OnDragChangeL
                                 @Override
                                 public void onAnimationEnd(Animator animation) {
                                     super.onAnimationEnd(animation);
-                                    if (customView != null) customView.setVisibility(INVISIBLE);
+                                    if (tasks.isCurrent(generation) && customView != null) customView.setVisibility(INVISIBLE);
                                 }
                             })
                             .start();
@@ -296,8 +309,12 @@ public class ImageViewerPopupView extends BasePopupView implements OnDragChangeL
 
     @Override
     public void dismiss() {
-        if (popupStatus != PopupStatus.Show) return;
-        popupStatus = PopupStatus.Dismissing;
+        boolean opening = popupStatus == PopupStatus.Showing;
+        if (!beginDismiss()) return;
+        if (opening || pager == null || (srcView != null && snapshotView == null)) {
+            scheduleAfterDismiss(0);
+            return;
+        }
         doDismissAnimation();
     }
 
@@ -444,9 +461,18 @@ public class ImageViewerPopupView extends BasePopupView implements OnDragChangeL
 
     @Override
     public void destroy() {
+        if (popupInfo == null) return;
         super.destroy();
-        pager.removeOnPageChangeListener((PhotoViewAdapter) pager.getAdapter());
+        if (pager != null && pager.getAdapter() instanceof PhotoViewAdapter)
+            pager.removeOnPageChangeListener((PhotoViewAdapter) pager.getAdapter());
         imageLoader = null;
+    }
+
+    @Override
+    protected void onDetachedFromWindow() {
+        super.onDetachedFromWindow();
+        if (customView != null) customView.animate().setListener(null).cancel();
+        if (photoViewContainer != null) TransitionManager.endTransitions(photoViewContainer);
     }
 
     protected int getRealPosition(){
@@ -457,10 +483,12 @@ public class ImageViewerPopupView extends BasePopupView implements OnDragChangeL
      * 保存图片到相册，会自动检查是否有保存权限
      */
     protected void save() {
+        final int generation = tasks.generation();
         XPermission.create(getContext(), PermissionConstants.STORAGE)
                 .callback(new XPermission.SimpleCallback() {
                     @Override
                     public void onGranted() {
+                        if (!tasks.isCurrent(generation) || imageLoader == null) return;
                         XPopupUtils.saveBmpToAlbum(getContext(), imageLoader, urls.get(getRealPosition()));
                     }
                     @Override

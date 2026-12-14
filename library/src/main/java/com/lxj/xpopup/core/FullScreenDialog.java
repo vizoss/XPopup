@@ -181,11 +181,13 @@ public class FullScreenDialog extends Dialog {
     @Override
     public void onWindowFocusChanged(boolean hasFocus) {
         super.onWindowFocusChanged(hasFocus);
+        if (contentView == null || !contentView.hasValidHost()
+                || contentView.popupStatus == PopupStatus.Dismissing || contentView.isDismiss()) return;
         setStatusBarLightMode();
         setNavBarLightMode();
         if(hasFocus && contentView!=null && contentView.hasMoveUp && contentView.popupStatus== PopupStatus.Show){
             contentView.focusAndProcessBackPress();
-            KeyboardUtils.showSoftInput(contentView);
+            if (contentView != null && contentView.hasValidHost()) KeyboardUtils.showSoftInput(contentView);
         }
     }
 

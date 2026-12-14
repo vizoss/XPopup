@@ -56,7 +56,7 @@ public class HorizontalAttachPopupView extends AttachPopupView {
                 params.width = Math.max(maxWidth, getPopupWidth());
             }
             getPopupContentView().setLayoutParams(params);
-            getPopupContentView().post(new Runnable() {
+            PopupTasks.post(getPopupContentView(), new Runnable() {
                 @Override
                 public void run() {
                     if(isRTL){
@@ -91,7 +91,7 @@ public class HorizontalAttachPopupView extends AttachPopupView {
                 params.width = Math.max(maxWidth, getPopupWidth());
             }
             getPopupContentView().setLayoutParams(params);
-            getPopupContentView().post(new Runnable() {
+            PopupTasks.post(getPopupContentView(), new Runnable() {
                 @Override
                 public void run() {
                     if(isRTL){

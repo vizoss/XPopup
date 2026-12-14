@@ -1,5 +1,6 @@
 package com.lxj.xpopup.widget;
 
+import com.lxj.xpopup.core.PopupTasks;
 import android.content.Context;
 import android.graphics.Rect;
 import android.util.AttributeSet;
@@ -291,17 +292,17 @@ public class PopupDrawerLayout extends FrameLayout {
     @Override
     protected void onDetachedFromWindow() {
         super.onDetachedFromWindow();
-//        status = null;
-//        hasLayout = false;
-//        fraction = 0f;
-//        setTranslationY(ty);
+        OnCloseListener previous = listener;
+        listener = null;
+        dragHelper.abort();
+        listener = previous;
     }
 
     /**
      * 打开Drawer
      */
     public void open() {
-        post(new Runnable() {
+        PopupTasks.post(this, new Runnable() {
             @Override
             public void run() {
                 dragHelper.smoothSlideViewTo(mChild, position == PopupPosition.Left ? 0 : (mChild.getLeft() - mChild.getMeasuredWidth()), 0);
@@ -316,11 +317,15 @@ public class PopupDrawerLayout extends FrameLayout {
      * 关闭Drawer
      */
     public void close() {
-        post(new Runnable() {
+        PopupTasks.post(this, new Runnable() {
             @Override
             public void run() {
                 dragHelper.abort();
-                dragHelper.smoothSlideViewTo(mChild, position == PopupPosition.Left ? -mChild.getMeasuredWidth() : getMeasuredWidth(), 0);
+                int end = position == PopupPosition.Left ? -mChild.getMeasuredWidth() : getMeasuredWidth();
+                if (!dragHelper.smoothSlideViewTo(mChild, end, 0) && listener != null) {
+                    // A cancelled open may leave the drawer at its closed position.
+                    listener.onClose();
+                }
                 ViewCompat.postInvalidateOnAnimation(PopupDrawerLayout.this);
             }
         });

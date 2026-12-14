@@ -1,5 +1,6 @@
 package com.lxj.xpopup.animator;
 
+import com.lxj.xpopup.core.PopupTasks;
 import android.animation.IntEvaluator;
 import android.animation.ValueAnimator;
 import androidx.interpolator.view.animation.FastOutSlowInInterpolator;
@@ -25,7 +26,7 @@ public class ScrollScaleAnimator extends PopupAnimator{
     public void initAnimator() {
         targetView.setAlpha(startAlpha);
 
-        targetView.post(new Runnable() {
+        PopupTasks.post(targetView, new Runnable() {
             @Override
             public void run() {
                 // 设置参考点
@@ -99,10 +100,11 @@ public class ScrollScaleAnimator extends PopupAnimator{
 
     @Override
     public void animateShow() {
-        targetView.post(new Runnable() {
+        PopupTasks.post(targetView, new Runnable() {
             @Override
             public void run() {
                 ValueAnimator animator = ValueAnimator.ofFloat(0, 1);
+                PopupTasks.track(targetView, animator);
                 animator.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
                     @Override
                     public void onAnimationUpdate(ValueAnimator animation) {
@@ -144,6 +146,7 @@ public class ScrollScaleAnimator extends PopupAnimator{
     public void animateDismiss() {
         if(animating)return;
         ValueAnimator animator = ValueAnimator.ofFloat(0, 1);
+        PopupTasks.track(targetView, animator);
         observerAnimator(animator);
         animator.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
             @Override

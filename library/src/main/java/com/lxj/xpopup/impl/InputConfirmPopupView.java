@@ -1,5 +1,6 @@
 package com.lxj.xpopup.impl;
 
+import com.lxj.xpopup.core.PopupTasks;
 import android.content.Context;
 import android.graphics.Color;
 import android.graphics.drawable.BitmapDrawable;
@@ -46,7 +47,7 @@ public class InputConfirmPopupView extends ConfirmPopupView implements View.OnCl
 
         XPopupUtils.setCursorDrawableColor(et_input, XPopup.getPrimaryColor());
         if(bindLayoutId == 0){
-            et_input.post(() -> {
+            PopupTasks.post(et_input, () -> {
                 if(et_input.getMeasuredWidth()>0){
                     BitmapDrawable defaultDrawable = XPopupUtils.createBitmapDrawable(getContext(), et_input.getMeasuredWidth(), Color.parseColor("#888888"));
                     BitmapDrawable focusDrawable = XPopupUtils.createBitmapDrawable(getContext(), et_input.getMeasuredWidth(), XPopup.getPrimaryColor());

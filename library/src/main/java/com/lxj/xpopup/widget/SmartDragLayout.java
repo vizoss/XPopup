@@ -13,6 +13,7 @@ import android.widget.LinearLayout;
 import android.widget.OverScroller;
 import androidx.core.view.NestedScrollingParent;
 import androidx.core.view.ViewCompat;
+import com.lxj.xpopup.core.PopupTasks;
 import com.lxj.xpopup.enums.LayoutStatus;
 import com.lxj.xpopup.util.XPopupUtils;
 
@@ -197,6 +198,7 @@ public class SmartDragLayout extends LinearLayout implements NestedScrollingPare
 
     @Override
     protected void onDetachedFromWindow() {
+        scroller.abortAnimation();
         super.onDetachedFromWindow();
         isScrollUp = false;
         isUserClose = false;
@@ -204,7 +206,7 @@ public class SmartDragLayout extends LinearLayout implements NestedScrollingPare
     }
 
     public void open() {
-        post(new Runnable() {
+        PopupTasks.post(this, new Runnable() {
             @Override
             public void run() {
                 int dy = maxY - getScrollY();
@@ -216,10 +218,15 @@ public class SmartDragLayout extends LinearLayout implements NestedScrollingPare
 
     public void close() {
         isUserClose = true;
-        post(new Runnable() {
+        PopupTasks.post(this, new Runnable() {
             @Override
             public void run() {
                 scroller.abortAnimation();
+                if (maxY == minY && listener != null) {
+                    status = LayoutStatus.Close;
+                    listener.onClose();
+                    return;
+                }
                 smoothScroll(minY - getScrollY(), false);
                 status = LayoutStatus.Closing;
             }

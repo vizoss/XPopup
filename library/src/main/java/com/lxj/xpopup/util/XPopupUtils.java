@@ -1,5 +1,6 @@
 package com.lxj.xpopup.util;
 
+import com.lxj.xpopup.core.PopupTasks;
 import android.app.ActionBar;
 import android.app.Activity;
 import android.content.ContentResolver;
@@ -170,9 +171,8 @@ public class XPopupUtils {
 
     public static void applyPopupSize(final ViewGroup content, final int maxWidth, final int maxHeight,
                                       final int popupWidth, final int popupHeight, final Runnable afterApplySize) {
-        content.post(() -> {
+        PopupTasks.post(content, () -> {
             ViewGroup.LayoutParams params = content.getLayoutParams();
-            if(content==null) return;
             View implView = content.getChildAt(0);
             if(implView==null) return;
             ViewGroup.LayoutParams implParams = implView.getLayoutParams();
@@ -215,7 +215,7 @@ public class XPopupUtils {
 
             implView.setLayoutParams(implParams);
             content.setLayoutParams(params);
-            content.post(() -> {
+            PopupTasks.post(content, () -> {
                 if (afterApplySize != null) {
                     afterApplySize.run();
                 }
@@ -268,14 +268,11 @@ public class XPopupUtils {
 
     //监听到的keyboardHeight有一定几率是错误的，比如在同时显示导航栏和弹出输入法的时候，有一定几率会算上导航栏的高度，
     //这个不是必现的，暂时无解
-    private static int preKeyboardHeight = 0;
-
     public static void moveUpToKeyboard(final int keyboardHeight, final BasePopupView pv) {
-        preKeyboardHeight = keyboardHeight;
-        pv.post(new Runnable() {
+        PopupTasks.post(pv, new Runnable() {
             @Override
             public void run() {
-                moveUpToKeyboardInternal(preKeyboardHeight, pv);
+                moveUpToKeyboardInternal(keyboardHeight, pv);
             }
         });
     }

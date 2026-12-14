@@ -61,6 +61,7 @@ public class BottomPopupView extends BasePopupView {
         bottomPopupContainer.setOnCloseListener(new SmartDragLayout.OnCloseListener() {
             @Override
             public void onClose() {
+                if (popupStatus != PopupStatus.Dismissing && !beginDismiss()) return;
                 beforeDismiss();
                 if(popupInfo!=null && popupInfo.xPopupCallback!=null) popupInfo.xPopupCallback.beforeDismiss(BottomPopupView.this);
                 doAfterDismiss();
@@ -70,7 +71,7 @@ public class BottomPopupView extends BasePopupView {
             public void onDrag(int value, float percent, boolean isScrollUp) {
                 if(popupInfo==null)return;
                 if(popupInfo.xPopupCallback!=null) popupInfo.xPopupCallback.onDrag(BottomPopupView.this, value, percent,isScrollUp);
-                if (popupInfo.hasShadowBg && !popupInfo.hasBlurBg) setBackgroundColor(shadowBgAnimator.calculateBgColor(percent));
+                if (popupInfo != null && popupInfo.hasShadowBg && !popupInfo.hasBlurBg) setBackgroundColor(shadowBgAnimator.calculateBgColor(percent));
             }
 
             @Override
@@ -84,7 +85,7 @@ public class BottomPopupView extends BasePopupView {
                     if(popupInfo.xPopupCallback!=null){
                         popupInfo.xPopupCallback.onClickOutside(BottomPopupView.this);
                     }
-                    if(popupInfo.isDismissOnTouchOutside!=null){
+                    if(popupInfo != null && popupInfo.isDismissOnTouchOutside!=null){
                         dismiss();
                     }
                 }
@@ -130,8 +131,7 @@ public class BottomPopupView extends BasePopupView {
         if(popupInfo.enableDrag){
             if (popupInfo.autoOpenSoftInput)
                 KeyboardUtils.hideSoftInput(this);
-            handler.removeCallbacks(doAfterDismissTask);
-            handler.postDelayed(doAfterDismissTask, 0);
+            scheduleAfterDismiss(0);
         }else {
             super.doAfterDismiss();
         }
@@ -150,8 +150,7 @@ public class BottomPopupView extends BasePopupView {
     public void dismiss() {
         if(popupInfo==null) return;
         if(popupInfo.enableDrag){
-            if (popupStatus == PopupStatus.Dismissing) return;
-            popupStatus = PopupStatus.Dismissing;
+            if (!beginDismiss()) return;
             if (popupInfo.autoOpenSoftInput) KeyboardUtils.hideSoftInput(this);
             clearFocus();
             bottomPopupContainer.close();

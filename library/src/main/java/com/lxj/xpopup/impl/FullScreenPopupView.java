@@ -1,5 +1,6 @@
 package com.lxj.xpopup.impl;
 
+import com.lxj.xpopup.core.PopupTasks;
 import android.animation.ArgbEvaluator;
 import android.animation.ValueAnimator;
 import android.content.Context;
@@ -79,6 +80,7 @@ public class FullScreenPopupView extends BasePopupView {
             ValueAnimator animator = ValueAnimator.ofObject(argbEvaluator,
                     isShow ? Color.TRANSPARENT : getStatusBarBgColor(),
                     isShow ? getStatusBarBgColor() : Color.TRANSPARENT);
+            PopupTasks.track(this, animator);
             animator.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
                 @Override
                 public void onAnimationUpdate(ValueAnimator animation) {

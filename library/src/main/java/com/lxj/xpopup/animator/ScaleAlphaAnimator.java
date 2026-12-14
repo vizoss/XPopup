@@ -1,5 +1,6 @@
 package com.lxj.xpopup.animator;
 
+import com.lxj.xpopup.core.PopupTasks;
 import androidx.interpolator.view.animation.FastOutSlowInInterpolator;
 import android.view.View;
 import android.view.animation.OvershootInterpolator;
@@ -22,7 +23,7 @@ public class ScaleAlphaAnimator extends PopupAnimator {
         targetView.setAlpha(0);
 
         // 设置动画参考点
-        targetView.post(new Runnable() {
+        PopupTasks.post(targetView, new Runnable() {
             @Override
             public void run() {
                 applyPivot();
@@ -61,7 +62,7 @@ public class ScaleAlphaAnimator extends PopupAnimator {
 
     @Override
     public void animateShow() {
-        targetView.post(new Runnable() {
+        PopupTasks.post(targetView, new Runnable() {
             @Override
             public void run() {
                 targetView.animate().scaleX(1f).scaleY(1f).alpha(1f)

@@ -1,4 +1,23 @@
 ## XPopup
+
+### vizoss 维护版 2.10.0.1
+
+基于上游 2.10.0，修复弹窗异步挂载与关闭、销毁之间的竞态。保留原有包名，替换原版依赖时请排除其他模块传递引入的原版 XPopup。
+
+```groovy
+// settings.gradle 的 dependencyResolutionManagement.repositories
+maven {
+    url 'https://raw.githubusercontent.com/vizoss/XPopup/maven-repo/'
+    content { includeModule 'io.github.vizoss', 'xpopup' }
+}
+maven { url 'https://jitpack.io' } // EasyAdapter
+
+// 模块 build.gradle 的 dependencies
+implementation 'io.github.vizoss:xpopup:2.10.0.1'
+```
+
+### 上游项目说明
+
 ![](https://api.bintray.com/packages/li-xiaojun/jrepo/xpopup/images/download.svg)  ![](https://img.shields.io/badge/platform-android-blue.svg)  ![](https://img.shields.io/badge/author-li--xiaojun-brightgreen.svg) ![](https://img.shields.io/badge/compileSdkVersion-28-blue.svg) ![](https://img.shields.io/badge/minSdkVersion-19-blue.svg) ![](https://img.shields.io/hexpm/l/plug.svg)
 ![](screenshot/logo.png)
 

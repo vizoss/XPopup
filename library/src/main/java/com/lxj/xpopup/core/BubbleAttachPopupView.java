@@ -116,7 +116,7 @@ public abstract class BubbleAttachPopupView extends BasePopupView {
             }
             getPopupContentView().setLayoutParams(params);
 
-            getPopupContentView().post(new Runnable() {
+            PopupTasks.post(getPopupContentView(), new Runnable() {
                 @Override
                 public void run() {
                     if(popupInfo==null) return;
@@ -189,7 +189,7 @@ public abstract class BubbleAttachPopupView extends BasePopupView {
             }
             getPopupContentView().setLayoutParams(params);
 
-            getPopupContentView().post(new Runnable() {
+            PopupTasks.post(getPopupContentView(), new Runnable() {
                 @Override
                 public void run() {
                     if(popupInfo==null) return;

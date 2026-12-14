@@ -7,6 +7,7 @@ import android.os.Handler;
 import android.os.ResultReceiver;
 import android.util.Log;
 import android.util.SparseArray;
+import java.lang.ref.WeakReference;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.ViewTreeObserver;
@@ -14,8 +15,8 @@ import android.view.Window;
 import android.view.WindowManager;
 import android.view.inputmethod.InputMethodManager;
 import android.widget.EditText;
-import android.widget.FrameLayout;
 import androidx.annotation.NonNull;
+import com.lxj.xpopup.core.PopupTasks;
 import com.lxj.xpopup.core.BasePopupView;
 
 /**
@@ -52,16 +53,20 @@ public final class KeyboardUtils {
      * @param listener The soft input changed listener.
      */
     public static void registerSoftInputChangedListener(final Window window, final BasePopupView popupView, final OnSoftInputChangedListener listener) {
-        if(popupView==null) return;
+        if (popupView == null || window == null) return;
+        removeLayoutChangeListener(window, popupView);
         final int flags = window.getAttributes().flags;
         if ((flags & WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS) != 0) {
             window.clearFlags(WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS);
         }
-        final FrameLayout contentView = window.findViewById(android.R.id.content);
+        final View contentView = window.findViewById(android.R.id.content);
+        if (contentView == null) return;
+        final PopupTasks.Token token = new PopupTasks.Token(popupView);
         final int[] decorViewInvisibleHeightPre = {getDecorViewInvisibleHeight(window)};
         ViewTreeObserver.OnGlobalLayoutListener onGlobalLayoutListener = new ViewTreeObserver.OnGlobalLayoutListener() {
             @Override
             public void onGlobalLayout() {
+                if (!token.isValid()) return;
                 int height = getDecorViewInvisibleHeight(window);
                 if (decorViewInvisibleHeightPre[0] != height) {
                     listener.onSoftInputChanged(height);
@@ -69,21 +74,18 @@ public final class KeyboardUtils {
                 }
             }
         };
-        contentView.getViewTreeObserver().removeOnGlobalLayoutListener(onGlobalLayoutListener);
         contentView.getViewTreeObserver().addOnGlobalLayoutListener(onGlobalLayoutListener);
         listenerArray.append(popupView.getId(), onGlobalLayoutListener);
     }
 
     public static void removeLayoutChangeListener(Window window, BasePopupView popupView){
         if(popupView==null) return;
-        final View contentView = window.findViewById(android.R.id.content);
-        if (contentView == null) return;
         ViewTreeObserver.OnGlobalLayoutListener tag = listenerArray.get(popupView.getId());
-        if (tag != null) {
+        listenerArray.remove(popupView.getId());
+        if (tag == null || window == null) return;
+        View contentView = window.findViewById(android.R.id.content);
+        if (contentView != null && contentView.getViewTreeObserver().isAlive())
             contentView.getViewTreeObserver().removeOnGlobalLayoutListener(tag);
-            tag = null;
-            listenerArray.remove(popupView.getId());
-        }
     }
 
     public static void showSoftInput(final View view) {
@@ -92,16 +94,20 @@ public final class KeyboardUtils {
         if (imm == null) return;
         view.setFocusable(true);
         view.setFocusableInTouchMode(true);
+        PopupTasks.Token token = new PopupTasks.Token(view);
         view.requestFocus();
-        imm.showSoftInput(view, 0 ,new SoftInputReceiver(view.getContext()));
+        if (!token.isValid()) return;
+        imm.showSoftInput(view, 0, new SoftInputReceiver(view, token));
         imm.toggleSoftInput(InputMethodManager.SHOW_FORCED, InputMethodManager.HIDE_IMPLICIT_ONLY);
     }
 
     private static class SoftInputReceiver extends ResultReceiver{
-        private Context context;
-        public SoftInputReceiver(Context context) {
+        private final WeakReference<View> focus;
+        private final PopupTasks.Token token;
+        SoftInputReceiver(View view, PopupTasks.Token token) {
             super(new Handler());
-            this.context = context;
+            focus = new WeakReference<>(view);
+            this.token = token;
         }
 
         @Override
@@ -109,9 +115,10 @@ public final class KeyboardUtils {
             super.onReceiveResult(resultCode, resultData);
             if (resultCode == InputMethodManager.RESULT_UNCHANGED_HIDDEN
                     || resultCode == InputMethodManager.RESULT_HIDDEN) {
-                toggleSoftInput(context);
+                View view = focus.get();
+                if (view != null && view.isAttachedToWindow() && token.isValid()) toggleSoftInput(view.getContext());
             }
-            context = null;
+            focus.clear();
         }
     }
 

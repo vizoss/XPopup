@@ -1,5 +1,6 @@
 package com.lxj.xpopup.animator;
 
+import com.lxj.xpopup.core.PopupTasks;
 import android.animation.ArgbEvaluator;
 import android.animation.ValueAnimator;
 import android.graphics.Color;
@@ -28,6 +29,7 @@ public class ShadowBgAnimator extends PopupAnimator {
     @Override
     public void animateShow() {
         ValueAnimator animator = ValueAnimator.ofObject(argbEvaluator, startColor, shadowColor);
+        PopupTasks.track(targetView, animator);
         animator.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
             @Override
             public void onAnimationUpdate(ValueAnimator animation) {
@@ -42,6 +44,7 @@ public class ShadowBgAnimator extends PopupAnimator {
     public void animateDismiss() {
         if(animating) return;
         ValueAnimator animator = ValueAnimator.ofObject(argbEvaluator, shadowColor, startColor);
+        PopupTasks.track(targetView, animator);
         animator.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
             @Override
             public void onAnimationUpdate(ValueAnimator animation) {

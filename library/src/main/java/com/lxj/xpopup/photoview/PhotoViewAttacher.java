@@ -15,6 +15,7 @@
  */
 package com.lxj.xpopup.photoview;
 
+import com.lxj.xpopup.core.PopupTasks;
 import android.content.Context;
 import android.graphics.Matrix;
 import android.graphics.Matrix.ScaleToFit;
@@ -761,6 +762,7 @@ public class PhotoViewAttacher implements View.OnTouchListener,
     }
 
     private class AnimatedZoomRunnable implements Runnable {
+        private final PopupTasks.Token token = new PopupTasks.Token(mImageView);
 
         private final float mFocalX, mFocalY;
         private final long mStartTime;
@@ -777,6 +779,7 @@ public class PhotoViewAttacher implements View.OnTouchListener,
 
         @Override
         public void run() {
+            if (!token.isValid()) return;
             float t = interpolate();
             float scale = mZoomStart + t * (mZoomEnd - mZoomStart);
             float deltaScale = scale / getScale();
@@ -796,6 +799,7 @@ public class PhotoViewAttacher implements View.OnTouchListener,
     }
 
     private class FlingRunnable implements Runnable {
+        private final PopupTasks.Token token = new PopupTasks.Token(mImageView);
 
         private final OverScroller mScroller;
         private int mCurrentX, mCurrentY;
@@ -840,7 +844,7 @@ public class PhotoViewAttacher implements View.OnTouchListener,
 
         @Override
         public void run() {
-            if (mScroller.isFinished()) {
+            if (!token.isValid() || mScroller.isFinished()) {
                 return; // remaining post that should not be handled
             }
             if (mScroller.computeScrollOffset()) {

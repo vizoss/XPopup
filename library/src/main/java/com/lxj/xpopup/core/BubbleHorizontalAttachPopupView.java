@@ -48,7 +48,7 @@ public class BubbleHorizontalAttachPopupView extends BubbleAttachPopupView {
                 params.width = Math.max(maxWidth, getPopupWidth());
             }
             getPopupContentView().setLayoutParams(params);
-            getPopupContentView().post(new Runnable() {
+            PopupTasks.post(getPopupContentView(), new Runnable() {
                 @Override
                 public void run() {
                     if(popupInfo==null) return;
@@ -83,7 +83,7 @@ public class BubbleHorizontalAttachPopupView extends BubbleAttachPopupView {
                 params.width = Math.max(maxWidth, getPopupWidth());
             }
             getPopupContentView().setLayoutParams(params);
-            getPopupContentView().post(new Runnable() {
+            PopupTasks.post(getPopupContentView(), new Runnable() {
                 @Override
                 public void run() {
                     if(isRTL){

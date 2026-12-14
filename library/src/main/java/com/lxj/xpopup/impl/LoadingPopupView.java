@@ -14,8 +14,10 @@ import androidx.transition.TransitionManager;
 import androidx.transition.TransitionSet;
 
 import com.google.android.material.transition.MaterialFade;
+import com.lxj.xpopup.core.PopupTasks;
 import com.lxj.xpopup.R;
 import com.lxj.xpopup.core.CenterPopupView;
+import com.lxj.xpopup.enums.PopupStatus;
 import com.lxj.xpopup.util.XPopupUtils;
 
 /**
@@ -62,6 +64,20 @@ public class LoadingPopupView extends CenterPopupView {
         }
         setup();
     }
+
+    @Override
+    protected void onAttachedToWindow() {
+        boolean reuse = isCreated;
+        super.onAttachedToWindow();
+        if (reuse) setup();
+    }
+
+    @Override
+    protected void onDetachedFromWindow() {
+        super.onDetachedFromWindow();
+        TransitionManager.endTransitions(centerPopupContainer);
+    }
+
     private boolean firstShow = true;
 
     @Override
@@ -71,7 +87,8 @@ public class LoadingPopupView extends CenterPopupView {
     }
 
     protected void setup() {
-        post(new Runnable() {
+        if (!isShow() || popupStatus == PopupStatus.Dismissing) return;
+        PopupTasks.post(this, new Runnable() {
             @Override
             public void run() {
                 if(!firstShow) {

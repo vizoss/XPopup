@@ -78,6 +78,7 @@ public abstract class DrawerPopupView extends BasePopupView {
         drawerLayout.setOnCloseListener(new PopupDrawerLayout.OnCloseListener() {
             @Override
             public void onClose() {
+                if (popupStatus != PopupStatus.Dismissing && !beginDismiss()) return;
                 beforeDismiss();
                 if(popupInfo!=null && popupInfo.xPopupCallback!=null) popupInfo.xPopupCallback.beforeDismiss(DrawerPopupView.this);
                 doAfterDismiss();
@@ -90,7 +91,7 @@ public abstract class DrawerPopupView extends BasePopupView {
                 if(popupInfo.xPopupCallback!=null) popupInfo.xPopupCallback.onDrag(DrawerPopupView.this,
                         x, fraction,isToLeft);
                 mFraction = fraction;
-                if(popupInfo.hasShadowBg) shadowBgAnimator.applyColorValue(fraction);
+                if(popupInfo != null && popupInfo.hasShadowBg) shadowBgAnimator.applyColorValue(fraction);
                 postInvalidate();
             }
         });
@@ -105,7 +106,7 @@ public abstract class DrawerPopupView extends BasePopupView {
                     if(popupInfo.xPopupCallback!=null){
                         popupInfo.xPopupCallback.onClickOutside(DrawerPopupView.this);
                     }
-                    if(popupInfo.isDismissOnTouchOutside){
+                    if(popupInfo != null && popupInfo.isDismissOnTouchOutside){
                         dismiss();
                     }
                 }
@@ -135,6 +136,7 @@ public abstract class DrawerPopupView extends BasePopupView {
             ValueAnimator animator = ValueAnimator.ofObject(argbEvaluator,
                     isShow ? Color.TRANSPARENT : getStatusBarBgColor(),
                     isShow ? getStatusBarBgColor() : Color.TRANSPARENT);
+            PopupTasks.track(this, animator);
             animator.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
                 @Override
                 public void onAnimationUpdate(ValueAnimator animation) {
@@ -159,15 +161,13 @@ public abstract class DrawerPopupView extends BasePopupView {
     protected void doAfterDismiss() {
         if (popupInfo != null && popupInfo.autoOpenSoftInput)
             KeyboardUtils.hideSoftInput(this);
-        handler.removeCallbacks(doAfterDismissTask);
-        handler.postDelayed(doAfterDismissTask, 0);
+        scheduleAfterDismiss(0);
     }
 
     @Override
     public void dismiss() {
         if(popupInfo==null)return;
-        if (popupStatus == PopupStatus.Dismissing) return;
-        popupStatus = PopupStatus.Dismissing;
+        if (!beginDismiss()) return;
         if (popupInfo.autoOpenSoftInput) KeyboardUtils.hideSoftInput(this);
         clearFocus();
         doStatusBarColorTransform(false);

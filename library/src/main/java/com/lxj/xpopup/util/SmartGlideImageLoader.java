@@ -20,6 +20,7 @@ import com.bumptech.glide.request.target.Target;
 import com.bumptech.glide.request.transition.Transition;
 import com.davemorrissey.labs.subscaleview.ImageSource;
 import com.davemorrissey.labs.subscaleview.SubsamplingScaleImageView;
+import com.lxj.xpopup.core.PopupTasks;
 import com.lxj.xpopup.core.ImageViewerPopupView;
 import com.lxj.xpopup.interfaces.XPopupImageLoader;
 import com.lxj.xpopup.photoview.OnMatrixChangedListener;
@@ -50,6 +51,7 @@ public class SmartGlideImageLoader implements XPopupImageLoader {
     @Override
     public View loadImage(final int position, @NonNull final Object url, @NonNull ImageViewerPopupView popupView,
                           @Nullable final PhotoView snapshot, @NonNull final ProgressBar progressBar) {
+        final PopupTasks.Token token = new PopupTasks.Token(popupView);
         progressBar.setVisibility(View.VISIBLE);
         final View imageView = mBigImage ? buildBigImageView(popupView, progressBar, position)
                 : buildPhotoView(popupView, snapshot, position);
@@ -68,6 +70,7 @@ public class SmartGlideImageLoader implements XPopupImageLoader {
                     @Override
                     public void onLoadFailed(Drawable errorDrawable) {
                         super.onLoadFailed(errorDrawable);
+                        if (!token.isValid()) return;
                         progressBar.setVisibility(View.GONE);
                         if (imageView instanceof PhotoView) {
                             ((PhotoView) imageView).setImageResource(errImg);
@@ -80,6 +83,7 @@ public class SmartGlideImageLoader implements XPopupImageLoader {
                     @Override
                     public void onResourceReady(@NonNull File resource, Transition<? super File> transition) {
                         super.onResourceReady(resource, transition);
+                        if (!token.isValid()) return;
                         int maxW = XPopupUtils.getAppWidth(context) * 2;
                         int maxH = XPopupUtils.getScreenHeight(context) * 2;
 
@@ -201,6 +205,7 @@ public class SmartGlideImageLoader implements XPopupImageLoader {
                     snapshot.setImageDrawable(srcView.getDrawable().getConstantState().newDrawable());
                 }catch (Exception e){ }
             }
+            final PopupTasks.Token token = new PopupTasks.Token(snapshot);
             Glide.with(snapshot).downloadOnly().load(uri)
                     .into(new ImageDownloadTarget() {
                         @Override
@@ -211,6 +216,7 @@ public class SmartGlideImageLoader implements XPopupImageLoader {
                         @Override
                         public void onResourceReady(@NonNull File resource, Transition<? super File> transition) {
                             super.onResourceReady(resource, transition);
+                            if (!token.isValid()) return;
                             int degree = XPopupUtils.getRotateDegree(resource.getAbsolutePath());
                             int maxW = XPopupUtils.getAppWidth(snapshot.getContext());
                             int maxH = XPopupUtils.getScreenHeight(snapshot.getContext());
